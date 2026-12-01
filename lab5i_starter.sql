@@ -416,39 +416,126 @@ SELECT * FROM attendance;
 -- Copy this one from the handout and call it twice.
 -- =================================================================
 
--- your comment goes here
--- your statements go here
+-- lists the whole numbers from 1 up to a limit
+CREATE PROCEDURE count_to(IN p_limit INT)
+BEGIN
+    -- the starting point, and somewhere to build the answer
+    DECLARE v_i INT DEFAULT 1;
+    DECLARE v_list VARCHAR(255) DEFAULT '';
+    -- checked BEFORE each pass. false at the start means no passes
+    WHILE v_i <= p_limit DO
+        -- add this number, with a comma in front unless it is the first
+        IF v_list = '' THEN
+            SET v_list = v_i;
+        ELSE
+            SET v_list = CONCAT(v_list, ', ', v_i);
+        END IF;
+        -- the change on every pass. without it the loop never ends
+        SET v_i = v_i + 1;
+    END WHILE;
+    SELECT v_list AS numbers;
+END
 
-
+--five passes, then v_i is 6 and the check fails
+call count_to(5);
+--1<=0 is false the first time, so the body never runs
+call count_to(0);
 -- =================================================================
 -- STEP 4. A REPEAT loop, count_down
 --
 -- Copy the skeleton and write the body of the loop.
 -- =================================================================
 
--- your comment goes here
--- your statements go here
+-- lists the whole numbers from a starting point down to 1
+CREATE PROCEDURE count_down(IN p_start INT)
+BEGIN
+    DECLARE v_i INT;
+    DECLARE v_list VARCHAR(255) DEFAULT '';
+    SET v_i = p_start;
+    REPEAT-- the body runs first, the ultil is checked every pass
+       if v_list = '' THEN
+            SET v_list = v_i;
+        ELSE
+            SET v_list = CONCAT(v_list, ', ', v_i);
+        END IF;
+        --counting down, so take 1 away every pass.
+        SET v_i = v_i - 1;
+    UNTIL v_i < 1
+    END REPEAT;
+    
+    SELECT v_list AS numbers;
+END;
 
+--after the pass for 1, v_i is 0 and the until is true.
+call count_down(5);
+--repeat always runs once before checking, so 0 still gets listed.
+call count_down(0);
 
 -- =================================================================
 -- STEP 5. A LOOP with LEAVE, count_by
 --
 -- Copy the skeleton and write the IF that leaves the loop.
 -- =================================================================
-
--- your comment goes here
--- your statements go here
-
-
+-- lists the multiples of a step, up to a limit
+CREATE PROCEDURE count_by(IN p_limit INT, IN p_step INT)
+BEGIN
+    DECLARE v_i INT;
+    DECLARE v_list VARCHAR(255) DEFAULT '';
+    SET v_i = p_step;
+    count_loop: LOOP
+    --once v_i has gone past the limit, stop before adding it.
+        IF v_i > p_limit THEN
+            LEAVE count_loop;
+        END IF;--add this number with a comma in front unless it is the first.
+        IF v_list = '' THEN
+            SET v_list = v_i;
+        ELSE
+            SET v_list = CONCAT(v_list, ', ', v_i);
+        END IF;
+        SET v_i = v_i + p_step;
+    END LOOP count_loop;
+    SELECT v_list AS numbers;
+END
+--multibles of 5 up to 20
+call count_by(20, 5);
+--multiples of 3 up to 10
+call count_by(10,3);
 -- =================================================================
 -- STEP 6. A loop that does real work, recalc_all_gpas
 --
 -- Most of this one is yours. The handout walks you through it.
 -- =================================================================
 
--- your comment goes here
--- your statements go here
+create procedure recalc_all_gpas(out p_passes int)
+begin
+    declare v_id int;
+    declare v_last int;
 
+    -- no passes yet
+    set p_passes = 0;
+    -- the last student_id in the table, so we know when to stop
+    select min(student_id), Max(student_id)
+    into v_id, v_last
+    from students;
+while v_id <= v_last do
+    -- recalculate the gpa for this student.
+    update students
+    set gpa = calculate_gpa(v_id)
+    where student_id = v_id;
+-- count the pass, then move to the next id.
+    set p_passes = p_passes + 1;
+    set v_id = v_id + 1;
+end while;
+end;
+--break the data on purpose, every gpa to 0
+update students set gpa=0;
+--all six gpas now show 0.00
+call list_students();
+--recalculate all six gpas, and return the number of passes.
+call recalc_all_gpas(@passes);
+
+--every gpa is back: 100.00, 92.33, 88.00, 85.75, 85.00, 82.50
+call list_students();
 
 -- =================================================================
 -- STEP 7. Your first cursor, honor_roll
@@ -456,27 +543,111 @@ SELECT * FROM attendance;
 -- Copy this one from the handout. It is long, so read the comments.
 -- =================================================================
 
--- your comment goes here
--- your statements go here
-
-
+-- lists every student with a gpa of 85 or more, best first
+CREATE PROCEDURE honor_roll()
+BEGIN
+    -- 1. variables first: a flag for when we run out, and room for one row
+    DECLARE v_done INT DEFAULT 0;
+    DECLARE v_name VARCHAR(85);
+    DECLARE v_gpa DECIMAL(5,2);
+    DECLARE v_list VARCHAR(500) DEFAULT '';
+    -- 2. then the cursor: the SELECT whose rows we will walk through
+    DECLARE honor_cursor CURSOR FOR
+        SELECT CONCAT(first_name, ' ', last_name), gpa
+        FROM students
+        WHERE gpa >= 85
+        ORDER BY gpa DESC;
+    -- 3. then the handler: when a FETCH finds no row, set the flag
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_done = 1;
+    OPEN honor_cursor;
+    read_loop: LOOP
+        -- copy the next row into the two variables, in column order
+        FETCH honor_cursor INTO v_name, v_gpa;
+        -- the handler set the flag, so there was no row. stop
+        IF v_done = 1 THEN
+            LEAVE read_loop;
+        END IF;
+        -- the work for this one row
+        IF v_list = '' THEN
+            SET v_list = CONCAT(v_name, ' ', v_gpa);
+        ELSE
+            SET v_list = CONCAT(v_list, ', ', v_name, ' ', v_gpa);
+        END IF;
+    END LOOP read_loop;
+    CLOSE honor_cursor;
+    SELECT v_list AS honor_roll;
+END
+--one pass, six students, four on the honor roll
+call honor_roll();
 -- =================================================================
 -- STEP 8. The report_card table and make_report_cards
 --
 -- Write the CREATE TABLE. Copy the skeleton and fill the gap.
 -- =================================================================
+create table report_card (
+    report_id int auto_increment primary key,
+    student_id int,
+    student_name varchar(85),
+    gpa decimal(5,2),
+    standing varchar(20),
+    made_on date
+);
+-- writes a fresh report card for every student
+create procedure make_report_cards()
+begin
+    declare v_done int default 0;
+    declare v_id int;
+    declare v_name varchar(85);
+    declare v_gpa decimal(5,2);
+    declare v_standing varchar(20);
 
--- your comment goes here
--- your statements go here
+    -- every student in id order
+    declare student_cursor cursor for
+        select student_id, concat(first_name, ' ', last_name), gpa
+        from students
+        order by student_id;
+    declare continue handler for not found set v_done = i;
+    truncate table report_card;
+    open student_cursor;
+    card_loop: loop
+    -- next student into the three variables and stop if there is none
+    fetch student_cursor into v_id, v_name, v_gpa;
+    if v_done = 1 then
+        leave card_loop;
+    end if;
+    -- ask the lab 5h procedure for this students label. a local 
+    -- variable can take the out value so no @ variable is needed.COMMENT
+    call student_standing(v_id, v_standing);
 
-
--- =================================================================
+    -- write one report card row. report_id fills itself in.
+    insert into report_card (student_id, student_name, gpa, standing, made_on)
+    values (v_id, v_name, v_gpa, v_standing, curdate());
+    end loop card_loop;
+    close student_cursor;
+end;
+-- ==================== =============================================
 -- STEP 9. Run the reports twice, and list your routines
 -- =================================================================
 
--- your comment goes here
--- your statements go here
+-- build the report cards for the first time
+call make_report_cards();
+-- six rows, report_id 1 to 6, made_on today
+select * from report_card;
 
+-- run it a second time
+call make_report_cards();
+
+-- still six rows, and report_id still runs 1 to 6
+select * from report_card;
+-- with delete from report_card instead of truncate, the table would still be emptied,
+-- so there would still be six rows. but delete does not reset
+-- the auto_increment counter, so the report_id would run 7 to 12.
+
+-- every routine in cis_students_db: 16 rows, 1 function and 15 procedures.COMMENT
+select routine_name, routine_type
+from information_schema.routines
+where routine_schema = 'cis_students_db'
+order by routine_type, routine_name;
 
 -- =================================================================
 -- STEP 10 and 11. Push to GitHub and submit the URL
